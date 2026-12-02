@@ -1,3 +1,5 @@
+
+
 const {
   getAllActiveItems,
   updateItem,
@@ -6,6 +8,8 @@ const {
 
 const {
   getBangladeshDate,
+  getBangladeshMinutes,
+  parseTimeInput,
   isQuietHours,
   REMINDER_INTERVAL
 } = require("./engine");
@@ -14,121 +18,138 @@ const {
   sendTaskNotification
 } = require("./notifications");
 
+let processing = false;
+
 async function processAutomation(bot) {
-  const today = getBangladeshDate();
+  if (processing) return;
 
-  const timeParts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Dhaka",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23"
-  }).format(new Date()).split(":");
+  processing = true;
 
-  const currentMinutes =
-    Number(timeParts[0]) * 60 + Number(timeParts[1]);
+  try {
+    const today = getBangladeshDate();
+    const currentMinutes = getBangladeshMinutes();
 
-  const items = await getAllActiveItems();
-  const settingsCache = new Map();
+    const items = await getAllActiveItems();
+    const settingsCache = new Map();
 
-  for (const item of items) {
-    try {
-      if (!item.userId || !item.title || !item.time) continue;
+    for (const item of items) {
+      try {
+        if (!item.userId || !item.title || !item.time) continue;
 
-      if (item.status === "paused") continue;
+        if (item.completedForDate === today) continue;
 
-      // Load user settings once per user
-      if (!settingsCache.has(item.userId)) {
-        settingsCache.set(
-          item.userId,
-          await getUserSettings(item.userId)
-        );
-      }
+        if (item.status === "paused") continue;
 
-      const settings = settingsCache.get(item.userId);
-
-      // Respect user's Quiet Hours
-      if (isQuietHours(settings.quietHours)) continue;
-
-      // Skip completed items for today
-      if (item.completedForDate === today) continue;
-
-      // Reset previous day's completed status
-      if (item.status === "completed") {
-        await updateItem(item.id, item.userId, {
-          status: "pending"
-        });
-        item.status = "pending";
-      }
-
-      // Mark expired tasks as overdue
-      if (
-        item.type === "task" &&
-        item.deadline &&
-        item.deadline < today &&
-        item.status !== "overdue"
-      ) {
-        await updateItem(item.id, item.userId, {
-          status: "overdue"
-        });
-        item.status = "overdue";
-      }
-
-      const [hour, minute] = item.time.split(":").map(Number);
-
-      if (
-        !Number.isInteger(hour) ||
-        !Number.isInteger(minute) ||
-        hour < 0 || hour > 23 ||
-        minute < 0 || minute > 59
-      ) continue;
-
-      const scheduledMinutes = hour * 60 + minute;
-
-      if (currentMinutes < scheduledMinutes) continue;
-
-      const lastDate = item.lastReminderDate || "";
-
-      // First notification of the day
-      if (lastDate !== today) {
-        const sent = await sendTaskNotification(
-          bot,
-          item.userId,
-          item.title,
-          item.type || "Reminder"
-        );
-
-        if (sent) {
+        if (item.status === "completed") {
           await updateItem(item.id, item.userId, {
-            lastReminderDate: today,
-            lastNotifiedAt: Date.now()
+            status: "pending"
           });
+
+          item.status = "pending";
         }
 
-        continue;
-      }
-
-      // Repeat every 20 minutes
-      const elapsedMinutes =
-        (Date.now() - (item.lastNotifiedAt || 0)) / 60000;
-
-      if (elapsedMinutes >= REMINDER_INTERVAL) {
-        const sent = await sendTaskNotification(
-          bot,
-          item.userId,
-          item.title,
-          item.type || "Reminder"
-        );
-
-        if (sent) {
-          await updateItem(item.id, item.userId, {
-            lastNotifiedAt: Date.now()
-          });
+        if (!settingsCache.has(item.userId)) {
+          settingsCache.set(
+            item.userId,
+            await getUserSettings(item.userId)
+          );
         }
-      }
 
-    } catch (error) {
-      console.error("Automation Error:", error.message);
+        const settings = settingsCache.get(item.userId);
+
+        if (isQuietHours(settings.quietHours)) continue;
+
+        if (
+          item.type === "task" &&
+          item.deadline &&
+          item.deadline < today &&
+          item.status !== "overdue"
+        ) {
+          await updateItem(item.id, item.userId, {
+            status: "overdue"
+          });
+
+          item.status = "overdue";
+        }
+
+        const normalizedTime = parseTimeInput(item.time);
+
+        if (!normalizedTime) {
+          console.error(
+            `Invalid automation time for item ${item.id}:`,
+            item.time
+          );
+          continue;
+        }
+
+        const [hour, minute] = normalizedTime.split(":").map(Number);
+        const scheduledMinutes = hour * 60 + minute;
+
+        if (currentMinutes < scheduledMinutes) continue;
+
+        const lastDate = item.lastReminderDate || "";
+
+        // First notification of the day
+        if (lastDate !== today) {
+          const sent = await sendTaskNotification(
+            bot,
+            item.userId,
+            item.title,
+            item.type || "Reminder"
+          );
+
+          if (sent) {
+            await updateItem(item.id, item.userId, {
+              lastReminderDate: today,
+              lastNotifiedAt: Date.now()
+            });
+
+            console.log(
+              `First notification sent: ${item.title} | ${today}`
+            );
+          }
+
+          continue;
+        }
+
+        // Repeat notification every 20 minutes
+        const lastNotifiedAt = Number(item.lastNotifiedAt || 0);
+
+        const elapsedMinutes =
+          (Date.now() - lastNotifiedAt) / 60000;
+
+        if (elapsedMinutes >= REMINDER_INTERVAL) {
+          const sent = await sendTaskNotification(
+            bot,
+            item.userId,
+            item.title,
+            item.type || "Reminder"
+          );
+
+          if (sent) {
+            await updateItem(item.id, item.userId, {
+              lastNotifiedAt: Date.now()
+            });
+
+            console.log(
+              `Repeat notification sent: ${item.title}`
+            );
+          }
+        }
+
+      } catch (error) {
+        console.error(
+          `Automation Item Error (${item.id}):`,
+          error.message
+        );
+      }
     }
+
+  } catch (error) {
+    console.error("Automation Processor Error:", error.message);
+
+  } finally {
+    processing = false;
   }
 }
 

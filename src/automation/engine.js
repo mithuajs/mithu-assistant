@@ -1,7 +1,7 @@
 
 const TIMEZONE = "Asia/Dhaka";
 
-const REMINDER_INTERVAL = 20; // minutes
+const REMINDER_INTERVAL = 20;
 
 const DEFAULT_QUIET_HOURS = {
   enabled: true,
@@ -9,16 +9,50 @@ const DEFAULT_QUIET_HOURS = {
   end: "07:00"
 };
 
-// Get current Bangladesh date and time
-function getBangladeshTime() {
-  return new Date(
-    new Date().toLocaleString("en-US", {
-      timeZone: TIMEZONE
-    })
+// Parse 12-hour or 24-hour time into HH:mm
+function parseTimeInput(input) {
+  if (typeof input !== "string") return null;
+
+  const value = input.trim().toUpperCase();
+
+  const match12 = value.match(
+    /^(0?[1-9]|1[0-2]):([0-5]\d)\s*(AM|PM)$/
   );
+
+  if (match12) {
+    let hour = Number(match12[1]);
+    const minute = Number(match12[2]);
+    const period = match12[3];
+
+    if (period === "AM" && hour === 12) hour = 0;
+    if (period === "PM" && hour !== 12) hour += 12;
+
+    return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  }
+
+  const match24 = value.match(
+    /^([01]\d|2[0-3]):([0-5]\d)$/
+  );
+
+  if (match24) return value;
+
+  return null;
 }
 
-// Get Bangladesh date in YYYY-MM-DD format
+// Format HH:mm into 12-hour AM/PM
+function formatTime12h(time) {
+  const normalized = parseTimeInput(time);
+  if (!normalized) return time;
+
+  const [hour, minute] = normalized.split(":").map(Number);
+
+  const period = hour >= 12 ? "PM" : "AM";
+  const displayHour = hour % 12 || 12;
+
+  return `${String(displayHour).padStart(2, "0")}:${String(minute).padStart(2, "0")} ${period}`;
+}
+
+// Current Bangladesh date
 function getBangladeshDate() {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: TIMEZONE,
@@ -29,51 +63,64 @@ function getBangladeshDate() {
 
   const values = {};
 
-  parts.forEach((part) => {
+  for (const part of parts) {
     values[part.type] = part.value;
-  });
+  }
 
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-// Check Quiet Hours
-function isQuietHours(
-  quietHours = DEFAULT_QUIET_HOURS
-) {
-  if (!quietHours.enabled) return false;
-
-  const now = new Intl.DateTimeFormat("en-GB", {
+// Current Bangladesh time in HH:mm
+function getBangladeshClock() {
+  return new Intl.DateTimeFormat("en-GB", {
     timeZone: TIMEZONE,
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23"
   }).format(new Date());
+}
 
-  const [currentHour, currentMinute] =
-    now.split(":").map(Number);
+// Current Bangladesh time in minutes
+function getBangladeshMinutes() {
+  const [hour, minute] = getBangladeshClock().split(":").map(Number);
+  return hour * 60 + minute;
+}
 
-  const [startHour, startMinute] =
-    quietHours.start.split(":").map(Number);
+// Quiet Hours checker
+function isQuietHours(quietHours = DEFAULT_QUIET_HOURS) {
+  if (!quietHours || !quietHours.enabled) return false;
 
-  const [endHour, endMinute] =
-    quietHours.end.split(":").map(Number);
+  const start = parseTimeInput(quietHours.start);
+  const end = parseTimeInput(quietHours.end);
 
-  const current = currentHour * 60 + currentMinute;
-  const start = startHour * 60 + startMinute;
-  const end = endHour * 60 + endMinute;
+  if (!start || !end) return false;
 
-  if (start < end) {
-    return current >= start && current < end;
+  const current = getBangladeshMinutes();
+
+  const [startHour, startMinute] = start.split(":").map(Number);
+  const [endHour, endMinute] = end.split(":").map(Number);
+
+  const startMinutes = startHour * 60 + startMinute;
+  const endMinutes = endHour * 60 + endMinute;
+
+  if (startMinutes === endMinutes) return true;
+
+  if (startMinutes < endMinutes) {
+    return current >= startMinutes && current < endMinutes;
   }
 
-  return current >= start || current < end;
+  return current >= startMinutes || current < endMinutes;
 }
 
 module.exports = {
   TIMEZONE,
   REMINDER_INTERVAL,
   DEFAULT_QUIET_HOURS,
-  getBangladeshTime,
+  parseTimeInput,
+  formatTime12h,
+  getBangladeshTime: getBangladeshClock,
+  getBangladeshClock,
+  getBangladeshMinutes,
   getBangladeshDate,
   isQuietHours
 };

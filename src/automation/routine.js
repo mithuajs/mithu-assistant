@@ -3,7 +3,8 @@ const { Markup } = require("telegraf");
 
 const {
   createItem,
-  getUserItems
+  getUserItems,
+  deleteItem
 } = require("./repository");
 
 const {
@@ -13,7 +14,10 @@ const {
 } = require("./actions");
 
 const {
-  getBangladeshDate
+  getBangladeshDate,
+  parseTimeInput,
+  formatTime12h,
+  TIMEZONE
 } = require("./engine");
 
 const {
@@ -34,24 +38,23 @@ function routineMenu(ctx) {
 }
 
 function registerRoutineAutomation(bot) {
-
   bot.action("auto_routine", async (ctx) => {
     await ctx.answerCbQuery();
     await routineMenu(ctx);
   });
 
-  // Add Routine
   bot.action("routine_add", async (ctx) => {
     await ctx.answerCbQuery();
-
     setInputState(ctx.from.id, "routine_add");
 
     await ctx.reply(
-      "Enter routine in this format:\n\n07:00 | Wake Up"
+      "Enter routine in this format:\n\n" +
+      "07:00 AM | Wake Up\n\n" +
+      "Example: 08:30 PM | Study Java\n\n" +
+      "Timezone: Asia/Dhaka"
     );
   });
 
-  // View Routines
   bot.action("routine_view", async (ctx) => {
     await ctx.answerCbQuery();
 
@@ -68,118 +71,144 @@ function registerRoutineAutomation(bot) {
         const completedToday = item.completedForDate === today;
 
         const status = completedToday
-          ? "completed"
+          ? "Completed"
           : item.status === "completed"
-            ? "pending"
-            : item.status;
+            ? "Pending"
+            : item.status || "pending";
 
         const message =
-          `⏰ ${item.time}\n` +
+          `⏰ ${formatTime12h(item.time)}\n` +
           `📝 ${item.title}\n` +
+          `🔁 Repeat: Daily\n` +
+          `🌍 Timezone: ${TIMEZONE}\n` +
           `Status: ${status}`;
 
-        // Completed routines have no action buttons
-        if (completedToday) {
-          await ctx.reply(message);
-          continue;
-        }
+        const buttons = [];
 
-        const buttons = [
-          [
+        if (!completedToday) {
+          buttons.push([
             Markup.button.callback(
               "✅ Complete",
               `routine_complete_${item.id}`
             )
-          ]
-        ];
-
-        if (status === "paused") {
-          buttons.push([
-            Markup.button.callback(
-              "▶️ Resume",
-              `routine_resume_${item.id}`
-            )
           ]);
-        } else {
+
           buttons.push([
-            Markup.button.callback(
-              "⏸ Pause",
-              `routine_pause_${item.id}`
-            )
+            item.status === "paused"
+              ? Markup.button.callback("▶️ Resume", `routine_resume_${item.id}`)
+              : Markup.button.callback("⏸ Pause", `routine_pause_${item.id}`)
           ]);
         }
+
+        buttons.push([
+          Markup.button.callback("🗑 Delete", `routine_delete_${item.id}`)
+        ]);
 
         await ctx.reply(
           message,
           Markup.inlineKeyboard(buttons)
         );
       }
-
     } catch (error) {
       console.error("Routine View Error:", error.message);
       await ctx.reply("❌ Could not load routines.");
     }
   });
 
-  // Complete Routine
   bot.action(/^routine_complete_(.+)$/, async (ctx) => {
     await ctx.answerCbQuery();
 
-    const success = await completeItem(ctx.match[1], ctx.from.id);
+    try {
+      const success = await completeItem(ctx.match[1], ctx.from.id);
 
-    await ctx.reply(
-      success
-        ? "✅ Routine completed for today!"
-        : "❌ Routine not found."
-    );
+      await ctx.reply(
+        success
+          ? "✅ Routine completed for today!"
+          : "❌ Routine not found."
+      );
+    } catch (error) {
+      console.error("Routine Complete Error:", error.message);
+      await ctx.reply("❌ Could not complete routine.");
+    }
   });
 
-  // Pause Routine
   bot.action(/^routine_pause_(.+)$/, async (ctx) => {
     await ctx.answerCbQuery();
 
-    const success = await pauseItem(ctx.match[1], ctx.from.id);
-
-    await ctx.reply(
-      success
-        ? "⏸ Routine paused."
-        : "❌ Routine not found or already completed today."
-    );
+    try {
+      const success = await pauseItem(ctx.match[1], ctx.from.id);
+      await ctx.reply(success ? "⏸ Routine paused." : "❌ Routine not found.");
+    } catch (error) {
+      console.error("Routine Pause Error:", error.message);
+      await ctx.reply("❌ Could not pause routine.");
+    }
   });
 
-  // Resume Routine
   bot.action(/^routine_resume_(.+)$/, async (ctx) => {
     await ctx.answerCbQuery();
 
-    const success = await resumeItem(ctx.match[1], ctx.from.id);
+    try {
+      const success = await resumeItem(ctx.match[1], ctx.from.id);
+      await ctx.reply(
+        success
+          ? "▶️ Routine resumed."
+          : "❌ Routine not found or already completed today."
+      );
+    } catch (error) {
+      console.error("Routine Resume Error:", error.message);
+      await ctx.reply("❌ Could not resume routine.");
+    }
+  });
+
+  // Delete confirmation
+  bot.action(/^routine_delete_(.+)$/, async (ctx) => {
+    await ctx.answerCbQuery();
+
+    const itemId = ctx.match[1];
 
     await ctx.reply(
-      success
-        ? "▶️ Routine resumed."
-        : "❌ Routine not found or already completed today."
+      "Are you sure you want to delete this routine?",
+      Markup.inlineKeyboard([
+        [
+          Markup.button.callback("🗑 Yes, Delete", `routine_delete_confirm_${itemId}`),
+          Markup.button.callback("❌ Cancel", "routine_view")
+        ]
+      ])
     );
   });
 
-  // Receive Routine Text
+  bot.action(/^routine_delete_confirm_(.+)$/, async (ctx) => {
+    await ctx.answerCbQuery();
+
+    try {
+      const success = await deleteItem(ctx.match[1], ctx.from.id);
+
+      await ctx.reply(
+        success ? "🗑 Routine deleted successfully." : "❌ Routine not found."
+      );
+    } catch (error) {
+      console.error("Routine Delete Error:", error.message);
+      await ctx.reply("❌ Could not delete routine.");
+    }
+  });
+
   bot.on("text", async (ctx, next) => {
     if (getInputState(ctx.from.id) !== "routine_add") {
       return next();
     }
 
     const input = ctx.message.text.trim();
-    const match = input.match(/^([0-2]\d):([0-5]\d)\s*\|\s*(.+)$/);
+    const match = input.match(/^(.+?)\s*\|\s*(.+)$/);
 
-    if (!match || Number(match[1]) > 23) {
-      return ctx.reply(
-        "❌ Invalid format!\n\nExample: 07:00 | Wake Up"
-      );
+    if (!match) {
+      return ctx.reply("❌ Invalid format!\nExample: 07:00 AM | Wake Up");
     }
 
-    const time = `${match[1]}:${match[2]}`;
-    const title = match[3].trim();
+    const time = parseTimeInput(match[1]);
+    const title = match[2].trim();
 
-    if (!title) {
-      return ctx.reply("Please enter a routine name.");
+    if (!time || !title) {
+      return ctx.reply("❌ Invalid input!\nExample: 07:00 AM | Wake Up");
     }
 
     try {
@@ -192,7 +221,13 @@ function registerRoutineAutomation(bot) {
 
       clearInputState(ctx.from.id);
 
-      await ctx.reply("✅ Daily Routine added successfully!");
+      await ctx.reply(
+        "✅ Daily Routine added successfully!\n\n" +
+        `📝 ${title}\n` +
+        `⏰ Time: ${formatTime12h(time)}\n` +
+        "🔁 Repeat: Every day\n" +
+        `🌍 Timezone: ${TIMEZONE}`
+      );
     } catch (error) {
       console.error("Routine Error:", error.message);
       await ctx.reply("❌ Could not save routine. Try again.");
@@ -200,6 +235,4 @@ function registerRoutineAutomation(bot) {
   });
 }
 
-module.exports = {
-  registerRoutineAutomation
-};
+module.exports = { registerRoutineAutomation };

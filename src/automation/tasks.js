@@ -3,7 +3,8 @@ const { Markup } = require("telegraf");
 
 const {
   createItem,
-  getUserItems
+  getUserItems,
+  deleteItem
 } = require("./repository");
 
 const {
@@ -13,172 +14,218 @@ const {
 } = require("./actions");
 
 const {
+  parseTimeInput,
+  formatTime12h,
+  TIMEZONE,
+  getBangladeshDate
+} = require("./engine");
+
+const {
   setInputState,
   getInputState,
   clearInputState
 } = require("./input-state");
 
-function taskMenu(ctx) {
-  return ctx.reply(
-    "📋 Task Management\n\nChoose an option:",
-    Markup.inlineKeyboard([
-      [Markup.button.callback("➕ Add Task", "task_add")],
-      [Markup.button.callback("📋 View Tasks", "task_view")],
-      [Markup.button.callback("🏠 Automation Menu", "automation")]
-    ])
-  );
-}
-
 function registerTaskAutomation(bot) {
-
   bot.action("auto_tasks", async (ctx) => {
     await ctx.answerCbQuery();
-    await taskMenu(ctx);
-  });
 
-  // Add Task
-  bot.action("task_add", async (ctx) => {
-    await ctx.answerCbQuery();
-
-    setInputState(ctx.from.id, "task_add");
-
-    await ctx.reply(
-      "Enter task in this format:\n\n" +
-      "20:30 | High | 2026-12-05 | Finish Project\n\n" +
-      "Deadline না থাকলে তার জায়গায় - দাও।\n\n" +
-      "Priority: High / Medium / Low"
+    return ctx.reply(
+      "📋 Task Manager\n\nChoose an option:",
+      Markup.inlineKeyboard([
+        [Markup.button.callback("➕ Add Task", "task_add")],
+        [Markup.button.callback("📋 View Tasks", "task_view")],
+        [Markup.button.callback("⬅️ Automation Menu", "automation_menu")]
+      ])
     );
   });
 
-  // View Tasks
+  bot.action("task_add", async (ctx) => {
+    await ctx.answerCbQuery();
+
+    setInputState(ctx.from.id, "add_task");
+
+    return ctx.reply(
+      "📝 Send task details in this format:\n\n" +
+      "08:30 PM | High | 2026-12-05 | Finish Project\n\n" +
+      "Priority: High / Medium / Low\n" +
+      "Deadline: YYYY-MM-DD or -"
+    );
+  });
+
   bot.action("task_view", async (ctx) => {
     await ctx.answerCbQuery();
 
-    const items = await getUserItems(ctx.from.id, "task");
+    const items = await getUserItems(ctx.from.id);
+    const tasks = items.filter(item => item.type === "task");
 
-    if (!items.length) {
-      return ctx.reply("No tasks found.");
+    if (!tasks.length) {
+      return ctx.reply("📭 No tasks found.");
     }
 
-    for (const item of items) {
+    const today = getBangladeshDate();
+
+    for (const task of tasks) {
+      const completedToday = task.completedForDate === today;
+
+      const status = completedToday
+        ? "✅ Completed"
+        : task.status === "paused"
+          ? "⏸ Paused"
+          : "🔔 Pending";
+
+      const buttons = [];
+
+      if (!completedToday) {
+        buttons.push([
+          Markup.button.callback("✅ Complete", `task_complete_${task.id}`)
+        ]);
+
+        buttons.push([
+          Markup.button.callback(
+            task.status === "paused" ? "▶️ Resume" : "⏸ Pause",
+            task.status === "paused"
+              ? `task_resume_${task.id}`
+              : `task_pause_${task.id}`
+          )
+        ]);
+      }
+
+      buttons.push([
+        Markup.button.callback("🗑 Delete", `task_delete_${task.id}`)
+      ]);
+
       await ctx.reply(
-        `📋 ${item.title}\n` +
-        `⏰ Time: ${item.time}\n` +
-        `⭐ Priority: ${item.priority}\n` +
-        `📅 Deadline: ${item.deadline || "Not set"}\n` +
-        `📌 Status: ${item.status}`,
-        Markup.inlineKeyboard([
-          [
-            Markup.button.callback(
-              "✅ Complete",
-              `task_complete_${item.id}`
-            )
-          ],
-          [
-            Markup.button.callback(
-              item.status === "paused" ? "▶️ Resume" : "⏸ Pause",
-              item.status === "paused"
-                ? `task_resume_${item.id}`
-                : `task_pause_${item.id}`
-            )
-          ]
-        ])
+        `📋 <b>${task.title}</b>\n\n` +
+        `🕒 Time: ${formatTime12h(task.time)}\n` +
+        `⚡ Priority: ${task.priority || "Medium"}\n` +
+        `📅 Deadline: ${task.deadline || "Not set"}\n` +
+        `🔁 Repeat: Daily\n` +
+        `🌍 Timezone: ${TIMEZONE}\n` +
+        `📌 Status: ${status}`,
+        {
+          parse_mode: "HTML",
+          ...Markup.inlineKeyboard(buttons)
+        }
       );
     }
   });
 
-  // Complete Task
   bot.action(/^task_complete_(.+)$/, async (ctx) => {
     await ctx.answerCbQuery();
 
     const success = await completeItem(ctx.match[1], ctx.from.id);
 
-    await ctx.reply(
-      success ? "✅ Task completed for today!" : "Task not found."
+    return ctx.reply(
+      success ? "✅ Task completed for today!" : "❌ Task not found."
     );
   });
 
-  // Pause Task
   bot.action(/^task_pause_(.+)$/, async (ctx) => {
     await ctx.answerCbQuery();
 
     const success = await pauseItem(ctx.match[1], ctx.from.id);
 
-    await ctx.reply(
-      success ? "⏸ Task paused." : "Task not found."
+    return ctx.reply(
+      success ? "⏸ Task paused." : "❌ Task not found."
     );
   });
 
-  // Resume Task
   bot.action(/^task_resume_(.+)$/, async (ctx) => {
     await ctx.answerCbQuery();
 
     const success = await resumeItem(ctx.match[1], ctx.from.id);
 
-    await ctx.reply(
-      success ? "▶️ Task resumed." : "Task not found."
+    return ctx.reply(
+      success ? "▶️ Task resumed." : "❌ Task not found or already completed."
     );
   });
 
-  // Receive Task Text
+  bot.action(/^task_delete_(.+)$/, async (ctx) => {
+    await ctx.answerCbQuery();
+
+    const id = ctx.match[1];
+
+    return ctx.reply(
+      "⚠️ Are you sure you want to delete this task?",
+      Markup.inlineKeyboard([
+        [
+          Markup.button.callback("✅ Yes, Delete", `task_delete_confirm_${id}`),
+          Markup.button.callback("❌ Cancel", "task_view")
+        ]
+      ])
+    );
+  });
+
+  bot.action(/^task_delete_confirm_(.+)$/, async (ctx) => {
+    await ctx.answerCbQuery();
+
+    const success = await deleteItem(ctx.match[1], ctx.from.id);
+
+    return ctx.reply(
+      success ? "🗑 Task deleted successfully." : "❌ Task not found."
+    );
+  });
+
   bot.on("text", async (ctx, next) => {
-    if (getInputState(ctx.from.id) !== "task_add") {
+    if (getInputState(ctx.from.id) !== "add_task") {
       return next();
     }
 
-    const input = ctx.message.text.trim();
-
-    const match = input.match(
-      /^([0-2]\d):([0-5]\d)\s*\|\s*(High|Medium|Low)\s*\|\s*(\d{4}-\d{2}-\d{2}|-)\s*\|\s*(.+)$/i
+    const match = ctx.message.text.trim().match(
+      /^(.+?)\s*\|\s*(High|Medium|Low)\s*\|\s*(\d{4}-\d{2}-\d{2}|-)\s*\|\s*(.+)$/i
     );
 
-    if (!match || Number(match[1]) > 23) {
+    if (!match) {
       return ctx.reply(
         "❌ Invalid format!\n\n" +
-        "Example:\n20:30 | High | 2026-12-05 | Finish Project"
+        "Example:\n08:30 PM | High | 2026-12-05 | Finish Project"
       );
     }
 
-    const time = `${match[1]}:${match[2]}`;
-    const priority = match[3].toLowerCase();
-    const deadline = match[4] === "-" ? null : match[4];
-    const title = match[5].trim();
+    const time = parseTimeInput(match[1]);
+    const priority = match[2].toLowerCase();
+    const deadline = match[3];
+    const title = match[4].trim();
 
-    if (!title) {
-      return ctx.reply("Please enter a task name.");
+    if (!time || !title) {
+      return ctx.reply("❌ Invalid time or task title. Try again.");
     }
 
-    if (deadline) {
+    if (deadline !== "-") {
       const date = new Date(`${deadline}T00:00:00Z`);
 
       if (
         Number.isNaN(date.getTime()) ||
         date.toISOString().slice(0, 10) !== deadline
       ) {
-        return ctx.reply("❌ Invalid deadline date.");
+        return ctx.reply("❌ Invalid deadline. Use YYYY-MM-DD.");
       }
     }
 
-    try {
-      await createItem(ctx.from.id, {
-        type: "task",
-        title,
-        time,
-        priority,
-        deadline,
-        repeat: "daily"
-      });
+    clearInputState(ctx.from.id);
 
-      clearInputState(ctx.from.id);
+    await createItem(ctx.from.id, {
+      type: "task",
+      title,
+      time,
+      priority: priority.charAt(0).toUpperCase() + priority.slice(1),
+      deadline: deadline === "-" ? null : deadline,
+      repeat: "daily",
+      status: "pending",
+      active: true
+    });
 
-      await ctx.reply("✅ Daily Task added successfully!");
-    } catch (error) {
-      console.error("Task Error:", error.message);
-      await ctx.reply("❌ Could not save task. Try again.");
-    }
+    return ctx.reply(
+      "✅ Task added successfully!\n\n" +
+      `📝 Task: ${title}\n` +
+      `🕒 Time: ${formatTime12h(time)}\n` +
+      `⚡ Priority: ${priority.charAt(0).toUpperCase() + priority.slice(1)}\n` +
+      `📅 Deadline: ${deadline === "-" ? "Not set" : deadline}\n` +
+      "🔁 Repeat: Daily\n" +
+      `🌍 Timezone: ${TIMEZONE}`
+    );
   });
 }
 
-module.exports = {
-  registerTaskAutomation
-};
+module.exports = { registerTaskAutomation };
