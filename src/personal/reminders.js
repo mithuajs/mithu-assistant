@@ -8,6 +8,7 @@ const dataDir = path.join(__dirname, "data");
 const dataFile = path.join(dataDir, "reminders.json");
 
 const TIMEZONE = "Asia/Dhaka";
+const ONE_DAY = 24 * 60 * 60 * 1000;
 const BD_OFFSET = 6 * 60 * 60 * 1000;
 
 if (!fs.existsSync(dataDir)) {
@@ -28,10 +29,8 @@ function saveReminders(data) {
 
 const userStates = new Map();
 
-// Bangladesh local date/time to UTC timestamp
 function getBangladeshTimestamp(date, hour, minute) {
   const [year, month, day] = date.split("-").map(Number);
-
   const checkDate = new Date(Date.UTC(year, month - 1, day));
 
   if (
@@ -43,6 +42,30 @@ function getBangladeshTimestamp(date, hour, minute) {
   }
 
   return Date.UTC(year, month - 1, day, hour, minute) - BD_OFFSET;
+}
+
+function getBangladeshDateTime(timestamp) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(new Date(timestamp));
+
+  const values = {};
+  for (const part of parts) {
+    values[part.type] = part.value;
+  }
+
+  const hour = Number(values.hour);
+  const displayHour = hour % 12 || 12;
+  const period = hour >= 12 ? "PM" : "AM";
+
+  return `${values.year}-${values.month}-${values.day} ` +
+    `${String(displayHour).padStart(2, "0")}:${values.minute} ${period}`;
 }
 
 function remindersMenu(ctx) {
@@ -70,12 +93,14 @@ function registerReminders(bot) {
     userStates.set(ctx.from.id, "add");
 
     await ctx.reply(
-      "➕ ADD REMINDER\n\n" +
+      "➕ ADD DAILY REMINDER\n\n" +
       "Send date, time and message:\n\n" +
       "AM/PM format:\n" +
       "2026-12-03 08:30 PM | Study Java\n\n" +
       "24-hour format:\n" +
       "2026-12-03 20:30 | Study Java\n\n" +
+      "🔁 Reminder will repeat EVERY DAY at the same time.\n" +
+      "🗑 Delete it to stop notifications.\n\n" +
       "🇧🇩 Bangladesh Time (UTC+6)"
     );
   });
@@ -92,9 +117,13 @@ function registerReminders(bot) {
     }
 
     const list = reminders.map((item, index) =>
-      `${index + 1}. ${item.dateTime} — ${item.message}` +
-      (item.sent ? " ✅ Sent" : " ⏳ Pending")
-    ).join("\n");
+      `${index + 1}. ${item.dateTime} — ${item.message}\n` +
+      (item.repeatDaily
+        ? "🔁 Daily Repeat"
+        : item.sent
+          ? "✅ Sent"
+          : "⏳ Pending")
+    ).join("\n\n");
 
     await ctx.reply(`⏰ YOUR REMINDERS\n\n${list}`);
   });
@@ -137,10 +166,23 @@ function registerReminders(bot) {
             try {
               await bot.telegram.sendMessage(
                 Number(userId),
-                `🔔 REMINDER\n\n${reminder.message}`
+                `🔔 REMINDER\n\n${reminder.message}` +
+                (reminder.repeatDaily
+                  ? "\n\n🔁 Daily reminder"
+                  : "")
               );
 
-              reminder.sent = true;
+              if (reminder.repeatDaily) {
+                do {
+                  reminder.timestamp += ONE_DAY;
+                } while (reminder.timestamp <= now);
+
+                reminder.dateTime =
+                  getBangladeshDateTime(reminder.timestamp);
+              } else {
+                reminder.sent = true;
+              }
+
               changed = true;
             } catch (error) {
               console.error(
@@ -170,7 +212,7 @@ function registerReminders(bot) {
     const data = getReminders();
     const userId = String(ctx.from.id);
 
-    // Save Reminder
+    // Save Daily Reminder
     if (state === "add") {
       const match = ctx.message.text.match(
         /^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})\s*(AM|PM)?\s*\|\s*(.+)$/i
@@ -234,9 +276,10 @@ function registerReminders(bot) {
 
       data[userId].push({
         dateTime: `${date} ${displayTime}`,
-        message,
+        message: message.trim(),
         timestamp,
-        sent: false
+        sent: false,
+        repeatDaily: true
       });
 
       data[userId].sort((a, b) => a.timestamp - b.timestamp);
@@ -245,10 +288,11 @@ function registerReminders(bot) {
       userStates.delete(ctx.from.id);
 
       return ctx.reply(
-        `✅ Reminder saved successfully!\n\n` +
-        `📅 ${date}\n` +
-        `⏰ ${displayTime} (BD Time)\n` +
-        `📝 ${message}`
+        `✅ Daily Reminder saved successfully!\n\n` +
+        `📅 Starting: ${date}\n` +
+        `⏰ Time: ${displayTime} (BD Time)\n` +
+        `📝 ${message.trim()}\n\n` +
+        `🔁 Notification will come EVERY DAY.`
       );
     }
 
@@ -266,7 +310,6 @@ function registerReminders(bot) {
       }
 
       reminders.splice(number - 1, 1);
-
       data[userId] = reminders;
 
       saveReminders(data);
