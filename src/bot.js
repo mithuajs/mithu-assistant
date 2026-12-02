@@ -3,10 +3,7 @@ require("dotenv").config();
 
 const { Telegraf, Markup } = require("telegraf");
 
-const { personalMenu } = require("./personal/index");
-const { registerRoutine } = require("./personal/routine");
-const { registerReminders } = require("./personal/reminders");
-const { registerTasks } = require("./personal/tasks");
+const { startAutomation } = require("./automation");
 
 const bot = new Telegraf(process.env.BOT_TOKEN);
 
@@ -15,7 +12,7 @@ function mainMenu(ctx) {
   return ctx.reply(
     "🤖 Welcome to MITHU ASSISTANT!\n\nChoose a service below:",
     Markup.inlineKeyboard([
-      [Markup.button.callback("👤 Personal Assistant", "personal")],
+      [Markup.button.callback("⚙️ Daily Automation", "automation")],
       [Markup.button.callback("📚 Study Assistant", "study")],
       [Markup.button.callback("📁 File Management", "files")],
       [Markup.button.callback("💬 Automatic Reply", "autoreply")]
@@ -25,12 +22,6 @@ function mainMenu(ctx) {
 
 // Start
 bot.start((ctx) => mainMenu(ctx));
-
-// Personal Assistant
-bot.action("personal", async (ctx) => {
-  await ctx.answerCbQuery();
-  await personalMenu(ctx);
-});
 
 // Study Assistant
 bot.action("study", async (ctx) => {
@@ -56,12 +47,10 @@ bot.action("main_menu", async (ctx) => {
   await mainMenu(ctx);
 });
 
-// Register Modules
-registerRoutine(bot);
-registerReminders(bot);
-registerTasks(bot);
+// Register Automation Handlers and Scheduler
+startAutomation(bot);
 
-// Launch
-bot.launch();
+// Bot launch will be enabled after deployment preparation.
+// bot.launch();
 
-console.log("MITHU ASSISTANT BOT is running...");
+console.log("MITHU ASSISTANT BOT is ready.");

@@ -151,57 +151,6 @@ function registerReminders(bot) {
   });
 
   // Check reminders every minute
-  cron.schedule(
-    "* * * * *",
-    async () => {
-      const data = getReminders();
-      const now = Date.now();
-      let changed = false;
-
-      for (const userId of Object.keys(data)) {
-        const reminders = data[userId] || [];
-
-        for (const reminder of reminders) {
-          if (!reminder.sent && reminder.timestamp <= now) {
-            try {
-              await bot.telegram.sendMessage(
-                Number(userId),
-                `🔔 REMINDER\n\n${reminder.message}` +
-                (reminder.repeatDaily
-                  ? "\n\n🔁 Daily reminder"
-                  : "")
-              );
-
-              if (reminder.repeatDaily) {
-                do {
-                  reminder.timestamp += ONE_DAY;
-                } while (reminder.timestamp <= now);
-
-                reminder.dateTime =
-                  getBangladeshDateTime(reminder.timestamp);
-              } else {
-                reminder.sent = true;
-              }
-
-              changed = true;
-            } catch (error) {
-              console.error(
-                "Reminder notification failed:",
-                error.message
-              );
-            }
-          }
-        }
-      }
-
-      if (changed) {
-        saveReminders(data);
-      }
-    },
-    {
-      timezone: TIMEZONE
-    }
-  );
 
   // Handle user messages
   bot.on("text", async (ctx, next) => {

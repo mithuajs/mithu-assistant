@@ -90,20 +90,6 @@ function registerRoutine(bot) {
     );
   });
 
-  bot.action("personal", async (ctx) => {
-    await ctx.answerCbQuery();
-    userStates.delete(ctx.from.id);
-    await ctx.reply(
-      "👤 PERSONAL ASSISTANT\n\nChoose an option:",
-      Markup.inlineKeyboard([
-        [Markup.button.callback("📅 Daily Routine", "routine")],
-        [Markup.button.callback("⏰ Reminders", "reminders")],
-        [Markup.button.callback("✅ Task Management", "tasks")],
-        [Markup.button.callback("📝 Personal Notes", "notes")],
-        [Markup.button.callback("🔙 Main Menu", "main_menu")]
-      ])
-    );
-  });
 
   bot.on("text", async (ctx, next) => {
     const state = userStates.get(ctx.from.id);
