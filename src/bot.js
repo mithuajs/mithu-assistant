@@ -5,10 +5,10 @@ const { Telegraf, Markup } = require("telegraf");
 
 const { personalMenu } = require("./personal/index");
 const { registerRoutine } = require("./personal/routine");
-
+const { registerReminders } = require("./personal/reminders");
+const { registerTasks } = require("./personal/tasks");
 
 const bot = new Telegraf(process.env.BOT_TOKEN);
-const { registerReminders } = require("./personal/reminders");
 
 // Main Menu
 function mainMenu(ctx) {
@@ -56,9 +56,11 @@ bot.action("main_menu", async (ctx) => {
   await mainMenu(ctx);
 });
 
-// Register Daily Routine
+// Register Modules
 registerRoutine(bot);
 registerReminders(bot);
+registerTasks(bot);
+
 // Launch
 bot.launch();
 
