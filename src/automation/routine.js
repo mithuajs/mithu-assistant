@@ -13,6 +13,10 @@ const {
 } = require("./actions");
 
 const {
+  getBangladeshDate
+} = require("./engine");
+
+const {
   setInputState,
   getInputState,
   clearInputState
@@ -51,32 +55,69 @@ function registerRoutineAutomation(bot) {
   bot.action("routine_view", async (ctx) => {
     await ctx.answerCbQuery();
 
-    const items = await getUserItems(ctx.from.id, "routine");
+    try {
+      const items = await getUserItems(ctx.from.id, "routine");
 
-    if (!items.length) {
-      return ctx.reply("No routines found.");
-    }
+      if (!items.length) {
+        return ctx.reply("No routines found.");
+      }
 
-    for (const item of items) {
-      await ctx.reply(
-        `⏰ ${item.time}\n📝 ${item.title}\nStatus: ${item.status}`,
-        Markup.inlineKeyboard([
+      const today = getBangladeshDate();
+
+      for (const item of items) {
+        const completedToday = item.completedForDate === today;
+
+        const status = completedToday
+          ? "completed"
+          : item.status === "completed"
+            ? "pending"
+            : item.status;
+
+        const message =
+          `⏰ ${item.time}\n` +
+          `📝 ${item.title}\n` +
+          `Status: ${status}`;
+
+        // Completed routines have no action buttons
+        if (completedToday) {
+          await ctx.reply(message);
+          continue;
+        }
+
+        const buttons = [
           [
             Markup.button.callback(
               "✅ Complete",
               `routine_complete_${item.id}`
             )
-          ],
-          [
-            Markup.button.callback(
-              item.status === "paused" ? "▶️ Resume" : "⏸ Pause",
-              item.status === "paused"
-                ? `routine_resume_${item.id}`
-                : `routine_pause_${item.id}`
-            )
           ]
-        ])
-      );
+        ];
+
+        if (status === "paused") {
+          buttons.push([
+            Markup.button.callback(
+              "▶️ Resume",
+              `routine_resume_${item.id}`
+            )
+          ]);
+        } else {
+          buttons.push([
+            Markup.button.callback(
+              "⏸ Pause",
+              `routine_pause_${item.id}`
+            )
+          ]);
+        }
+
+        await ctx.reply(
+          message,
+          Markup.inlineKeyboard(buttons)
+        );
+      }
+
+    } catch (error) {
+      console.error("Routine View Error:", error.message);
+      await ctx.reply("❌ Could not load routines.");
     }
   });
 
@@ -87,7 +128,9 @@ function registerRoutineAutomation(bot) {
     const success = await completeItem(ctx.match[1], ctx.from.id);
 
     await ctx.reply(
-      success ? "✅ Routine completed for today!" : "Routine not found."
+      success
+        ? "✅ Routine completed for today!"
+        : "❌ Routine not found."
     );
   });
 
@@ -98,7 +141,9 @@ function registerRoutineAutomation(bot) {
     const success = await pauseItem(ctx.match[1], ctx.from.id);
 
     await ctx.reply(
-      success ? "⏸ Routine paused." : "Routine not found."
+      success
+        ? "⏸ Routine paused."
+        : "❌ Routine not found or already completed today."
     );
   });
 
@@ -109,7 +154,9 @@ function registerRoutineAutomation(bot) {
     const success = await resumeItem(ctx.match[1], ctx.from.id);
 
     await ctx.reply(
-      success ? "▶️ Routine resumed." : "Routine not found."
+      success
+        ? "▶️ Routine resumed."
+        : "❌ Routine not found or already completed today."
     );
   });
 
