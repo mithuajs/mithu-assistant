@@ -51,6 +51,6 @@ bot.action("main_menu", async (ctx) => {
 startAutomation(bot);
 
 // Bot launch will be enabled after deployment preparation.
-// bot.launch();
+ bot.launch();
 
 console.log("MITHU ASSISTANT BOT is ready.");
