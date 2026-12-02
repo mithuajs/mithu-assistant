@@ -5,8 +5,8 @@ const REMINDER_INTERVAL = 20;
 
 const DEFAULT_QUIET_HOURS = {
   enabled: true,
-  start: "23:00",
-  end: "07:00"
+  start: "22:00",
+  end: "05:00"
 };
 
 // Parse 12-hour or 24-hour time into HH:mm
@@ -30,9 +30,7 @@ function parseTimeInput(input) {
     return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
   }
 
-  const match24 = value.match(
-    /^([01]\d|2[0-3]):([0-5]\d)$/
-  );
+  const match24 = value.match(/^([01]\d|2[0-3]):([0-5]\d)$/);
 
   if (match24) return value;
 
@@ -86,7 +84,7 @@ function getBangladeshMinutes() {
   return hour * 60 + minute;
 }
 
-// Quiet Hours checker
+// Check whether current time is inside Quiet Hours
 function isQuietHours(quietHours = DEFAULT_QUIET_HOURS) {
   if (!quietHours || !quietHours.enabled) return false;
 
@@ -112,6 +110,34 @@ function isQuietHours(quietHours = DEFAULT_QUIET_HOURS) {
   return current >= startMinutes || current < endMinutes;
 }
 
+// Check whether a scheduled time is inside Quiet Hours
+function isTimeInQuietHours(time, quietHours = DEFAULT_QUIET_HOURS) {
+  if (!quietHours || !quietHours.enabled) return false;
+
+  const normalized = parseTimeInput(time);
+  const start = parseTimeInput(quietHours.start);
+  const end = parseTimeInput(quietHours.end);
+
+  if (!normalized || !start || !end) return false;
+
+  const toMinutes = value => {
+    const [hour, minute] = value.split(":").map(Number);
+    return hour * 60 + minute;
+  };
+
+  const current = toMinutes(normalized);
+  const startMinutes = toMinutes(start);
+  const endMinutes = toMinutes(end);
+
+  if (startMinutes === endMinutes) return true;
+
+  if (startMinutes < endMinutes) {
+    return current >= startMinutes && current < endMinutes;
+  }
+
+  return current >= startMinutes || current < endMinutes;
+}
+
 module.exports = {
   TIMEZONE,
   REMINDER_INTERVAL,
@@ -122,5 +148,6 @@ module.exports = {
   getBangladeshClock,
   getBangladeshMinutes,
   getBangladeshDate,
-  isQuietHours
+  isQuietHours,
+  isTimeInQuietHours
 };

@@ -1,3 +1,4 @@
+
 const { db } = require("../firebase");
 const { FieldValue } = require("firebase-admin/firestore");
 const { DEFAULT_QUIET_HOURS } = require("./engine");
@@ -75,15 +76,17 @@ async function getAllActiveItems() {
 async function getUserSettings(userId) {
   const doc = await settingsCollection.doc(String(userId)).get();
 
-  if (!doc.exists) {
-    return { quietHours: { ...DEFAULT_QUIET_HOURS } };
-  }
+  const savedQuietHours = doc.exists
+    ? (doc.data().quietHours || {})
+    : {};
 
   return {
     quietHours: {
-      ...DEFAULT_QUIET_HOURS,
-      ...(doc.data().quietHours || {})
-    }
+  ...DEFAULT_QUIET_HOURS,
+  ...savedQuietHours,
+  start: DEFAULT_QUIET_HOURS.start,
+  end: DEFAULT_QUIET_HOURS.end
+}
   };
 }
 

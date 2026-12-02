@@ -1,18 +1,27 @@
+
 const { Markup } = require("telegraf");
+
 const {
   getUserSettings,
   updateUserSettings
 } = require("./repository");
 
+const { formatTime12h, TIMEZONE } = require("./engine");
+
 function settingsMenu(ctx, settings) {
   const quiet = settings.quietHours;
 
+  const start = formatTime12h(quiet.start);
+  const end = formatTime12h(quiet.end);
+
   return ctx.reply(
     "⚙️ Automation Settings\n\n" +
-    `🌙 Quiet Hours: ${quiet.enabled ? "ON ✅" : "OFF ❌"}\n` +
-    `🕚 Start: ${quiet.start}\n` +
-    `🌅 End: ${quiet.end}\n` +
-    "🌍 Timezone: Asia/Dhaka",
+    "🌙 Sleep Time\n" +
+    `${start} - ${end}\n\n` +
+    `🔕 Quiet Hours: ${quiet.enabled ? "ON ✅" : "OFF ❌"}\n` +
+    `🕚 Start: ${start}\n` +
+    `🌅 End: ${end}\n\n` +
+    `🌍 Timezone: ${TIMEZONE}`,
     Markup.inlineKeyboard([
       [
         Markup.button.callback(
@@ -31,7 +40,6 @@ function settingsMenu(ctx, settings) {
 }
 
 function registerSettingsAutomation(bot) {
-
   bot.action("auto_settings", async (ctx) => {
     await ctx.answerCbQuery();
 
@@ -59,7 +67,6 @@ function registerSettingsAutomation(bot) {
 
       const updated = await getUserSettings(ctx.from.id);
       await settingsMenu(ctx, updated);
-
     } catch (error) {
       console.error("Settings Update Error:", error.message);
       await ctx.reply("❌ Could not update settings.");
