@@ -1,5 +1,4 @@
 
-
 const {
   getAllActiveItems,
   updateItem,
@@ -112,13 +111,17 @@ async function processAutomation(bot) {
           continue;
         }
 
-        // Repeat notification every 20 minutes
+        // Task: every 60 minutes
+        // Routine and Reminder: existing 20-minute interval
+        const repeatInterval =
+          item.type === "task" ? 60 : REMINDER_INTERVAL;
+
         const lastNotifiedAt = Number(item.lastNotifiedAt || 0);
 
         const elapsedMinutes =
           (Date.now() - lastNotifiedAt) / 60000;
 
-        if (elapsedMinutes >= REMINDER_INTERVAL) {
+        if (elapsedMinutes >= repeatInterval) {
           const sent = await sendTaskNotification(
             bot,
             item.userId,
